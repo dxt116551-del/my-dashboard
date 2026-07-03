@@ -113,8 +113,42 @@
     </div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
 <script>
+    // 💡 替换区：把你在 Supabase 复制的两个东西粘到下面对应的单引号里
+    const SUPABASE_URL = 'https://yxbclurgozuikvoggrci.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_VUjdcjq2d6CF1aFUp8Jd8Q_U-BvOO1l';
+
+    // 初始化 Supabase 客户端
+    const supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    
+    // 固定的测试用户 ID
+    const TEST_USER_ID = '88888888-8888-8888-8888-888888888888'; 
     let currentPoints = 0;
+
+    // 页面一打开，就去云端读取以前存的积分
+    async function loadUserData() {
+        let { data, error } = await supabase
+            .from('profiles')
+            .select('points')
+            .eq('id', TEST_USER_ID)
+            .single();
+
+        if (error && error.code === 'PGRST116') {
+            // 如果云端没这个效用，自动创建一条
+            await supabase.from('profiles').insert([{ id: TEST_USER_ID, username: '灵感探索者', points: 0 }]);
+            currentPoints = 0;
+        } else if (data) {
+            currentPoints = data.points;
+        }
+        
+        document.getElementById('pointsDisplay').innerText = currentPoints;
+        updateTreeStatus();
+    }
+
+    // 页面加载时运行
+    window.onload = loadUserData;
 
     // 页面切换逻辑
     function switchTab(tabId) {
@@ -125,9 +159,9 @@
         event.currentTarget.classList.add('active');
     }
 
-    // 积分奖励与打卡逻辑
-    function completeTask(points, button) {
-        if(button.classList.contains('done')) return; // 防止重复点击
+    // 点击打卡，加分并同步到 Supabase
+    async function completeTask(points, button) {
+        if(button.classList.contains('done')) return;
         
         currentPoints += points;
         document.getElementById('pointsDisplay').innerText = currentPoints;
@@ -136,29 +170,45 @@
         button.classList.add('done');
         
         updateTreeStatus();
+
+        // 写入 Supabase 数据库
+        await supabase
+            .from('profiles')
+            .update({ points: currentPoints })
+            .eq('id', TEST_USER_ID);
     }
 
-    // 摇钱树交互
+    // 摇钱树状态判断
     function updateTreeStatus() {
         const treeEl = document.getElementById('moneyTree');
         const hintEl = document.getElementById('treeHint');
         if (currentPoints >= 50) {
-            treeEl.innerText = "🌳✨"; // 满足条件发光
+            treeEl.innerText = "🌳✨";
             hintEl.innerText = "积分已足够，快来摇一摇！";
             hintEl.style.color = "#002fa7";
+        } else {
+            treeEl.innerText = "🌳";
+            hintEl.innerText = "满 50 积分可摇动摇钱树";
+            hintEl.style.color = "#64748b";
         }
     }
 
-    function shakeTree() {
+    // 摇晃树消耗积分，同步云端
+    async function shakeTree() {
         const treeEl = document.getElementById('moneyTree');
         if (currentPoints >= 50) {
             treeEl.classList.add('shake');
-            currentPoints -= 50; // 消耗积分
+            currentPoints -= 50; 
             document.getElementById('pointsDisplay').innerText = currentPoints;
+            
+            // 扣积分同步到云端
+            await supabase
+                .from('profiles')
+                .update({ points: currentPoints })
+                .eq('id', TEST_USER_ID);
             
             setTimeout(() => {
                 treeEl.classList.remove('shake');
-                treeEl.innerText = "🌳";
                 alert("💰 摇钱树掉落了全套设计灵感！");
                 updateTreeStatus();
             }, 500);
